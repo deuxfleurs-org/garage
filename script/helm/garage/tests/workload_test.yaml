@@ -239,3 +239,18 @@ tests:
               labelSelector:
                 matchLabels:
                   app.kubernetes.io/name: garage
+
+  - it: sets dnsConfig on the pod spec when configured
+    template: templates/workload.yaml
+    set:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
+    asserts:
+      - equal:
+          path: spec.template.spec.dnsConfig.options[0].name
+          value: ndots
+      - equal:
+          path: spec.template.spec.dnsConfig.options[0].value
+          value: "2"

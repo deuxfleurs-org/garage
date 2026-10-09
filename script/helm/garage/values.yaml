@@ -263,6 +263,10 @@ topologySpreadConstraints: []
 # See [the k8s pod-priority doc](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/)
 priorityClassName: ""
 
+# -- Optional dnsConfig to configure pod DNS parameters (e.g. ndots)
+# See https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-dns-config
+dnsConfig: {}
+
 # -- Extra container env vars, as a list of {name, value} objects (same shape
 # as a Pod container's env)
 environment: {}
