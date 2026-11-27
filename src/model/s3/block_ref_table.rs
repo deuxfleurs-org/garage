@@ -4,10 +4,10 @@ use garage_db as db;
 
 use garage_util::data::*;
 use garage_util::error::*;
-use garage_util::migrate::Migrate;
 
 use garage_block::CalculateRefcount;
 use garage_table::crdt::Crdt;
+use garage_table::data::TreeKey;
 use garage_table::replication::TableShardedReplication;
 use garage_table::*;
 
@@ -108,14 +108,16 @@ fn calculate_refcount(
 	block: &Hash,
 ) -> db::TxResult<usize, Error> {
 	let mut result = 0;
-	for entry in tx.range(&block_ref_table.data.store, block.as_slice()..)? {
+	for entry in block_ref_table
+		.data
+		.store
+		.tx_range(tx, TreeKey::new_partition(*block)..)?
+	{
 		let (key, value) = entry?;
-		if &key[..32] != block.as_slice() {
+		if &key.partition() != block {
 			break;
 		}
-		let value = BlockRef::decode(&value)
-			.ok_or_message("could not decode block_ref")
-			.map_err(db::TxError::Abort)?;
+		let value = value.decode_entry().map_err(db::TxError::Abort)?;
 		assert_eq!(value.block, *block);
 		if !value.deleted.get() {
 			result += 1;

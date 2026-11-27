@@ -7,9 +7,9 @@ use tokio::sync::watch;
 
 use garage_util::background::*;
 use garage_util::data::*;
-use garage_util::error::{Error as GarageError, OkOrMessage};
-use garage_util::migrate::Migrate;
+use garage_util::error::Error as GarageError;
 
+use garage_table::data::TreeKey;
 use garage_table::replication::*;
 use garage_table::*;
 
@@ -123,7 +123,7 @@ trait TableRepair: Send + Sync + 'static {
 
 struct TableRepairWorker<T: TableRepair> {
 	garage: Arc<Garage>,
-	pos: Vec<u8>,
+	pos: TreeKey,
 	counter: usize,
 	repairs: usize,
 	inner: T,
@@ -134,7 +134,7 @@ impl<R: TableRepair> TableRepairWorker<R> {
 		Self {
 			garage,
 			inner,
-			pos: vec![],
+			pos: TreeKey::min(),
 			counter: 0,
 			repairs: 0,
 		}
@@ -171,8 +171,7 @@ impl<R: TableRepair> Worker for TableRepairWorker<R> {
 			}
 		};
 
-		let entry = <R::T as TableSchema>::E::decode(&item_bytes)
-			.ok_or_message("Cannot decode table entry")?;
+		let entry = item_bytes.decode_entry()?;
 		if self.inner.process(&self.garage, entry).await? {
 			self.repairs += 1;
 		}
@@ -365,10 +364,10 @@ impl Worker for BlockRcRepair {
 				.block_ref_table
 				.data
 				.store
-				.range(self.cursor.as_slice()..)?
+				.range(TreeKey::new_partition(self.cursor)..)?
 				.next()
 				.transpose()?
-				.map(|(k, _)| Hash::try_from(&k[..32]).unwrap());
+				.map(|(k, _)| k.partition());
 			let next = match (next1, next2) {
 				(Some(k1), Some(k2)) => std::cmp::min(k1, k2),
 				(Some(k), None) | (None, Some(k)) => k,

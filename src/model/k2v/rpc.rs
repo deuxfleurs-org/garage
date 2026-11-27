@@ -25,6 +25,7 @@ use garage_util::time::now_msec;
 use garage_rpc::system::System;
 use garage_rpc::*;
 
+use garage_table::data::TreeKey;
 use garage_table::replication::{TableReplication, TableShardedReplication};
 use garage_table::{PartitionKey, Table};
 
@@ -568,15 +569,15 @@ impl K2VRpcHandler {
 
 		let partition_hash = range.partition.hash();
 		let first_key = match &range.start {
-			None => partition_hash.to_vec(),
+			None => TreeKey::new_partition(partition_hash),
 			Some(sk) => self.item_table.data.tree_key(&range.partition, sk),
 		};
 		for item in self.item_table.data.store.range(first_key..)? {
 			let (key, value) = item?;
-			if &key[..32] != partition_hash.as_slice() {
+			if key.partition() != partition_hash {
 				break;
 			}
-			let item = self.item_table.data.decode_entry(&value)?;
+			let item = value.decode_entry()?;
 			if !range.matches(&item) {
 				break;
 			}
