@@ -39,7 +39,7 @@ impl<F: TableSchema, R: TableReplication> Worker for InsertQueueWorker<F, R> {
 		for entry_kv in self.0.data.insert_queue.iter()? {
 			let (k, v) = entry_kv?;
 
-			values.push(self.0.data.decode_entry(&v)?);
+			values.push(v.decode_entry()?);
 			kv_pairs.push((k, v));
 
 			if kv_pairs.len() > BATCH_SIZE {
@@ -55,9 +55,9 @@ impl<F: TableSchema, R: TableReplication> Worker for InsertQueueWorker<F, R> {
 
 		self.0.data.insert_queue.db().transaction(|tx| {
 			for (k, v) in kv_pairs.iter() {
-				if let Some(v2) = tx.get(&self.0.data.insert_queue, k)? {
+				if let Some(v2) = self.0.data.insert_queue.tx_get(tx, k)? {
 					if &v2 == v {
-						tx.remove(&self.0.data.insert_queue, k)?;
+						self.0.data.insert_queue.tx_remove(tx, k)?;
 					}
 				}
 			}

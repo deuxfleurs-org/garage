@@ -6,7 +6,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use serde::{Deserialize, Serialize};
-use serde_bytes::ByteBuf;
 
 use futures::future::join_all;
 use tokio::sync::watch;
@@ -36,18 +35,19 @@ pub(crate) struct TableGc<F: TableSchema, R: TableReplication> {
 	system: Arc<System>,
 	data: Arc<TableData<F, R>>,
 
-	endpoint: Arc<Endpoint<GcRpc, Self>>,
+	endpoint: Arc<Endpoint<GcRpc<F>, Self>>,
 }
 
 #[derive(Serialize, Deserialize)]
-enum GcRpc {
-	Update(Vec<ByteBuf>),
-	DeleteIfEqualHash(Vec<(ByteBuf, Hash)>),
+#[serde(bound = "F: TableSchema")]
+enum GcRpc<F: TableSchema> {
+	Update(Vec<EntryBytes<F>>),
+	DeleteIfEqualHash(Vec<(TreeKey, Hash)>),
 	Ok,
 }
 
-impl Rpc for GcRpc {
-	type Response = Result<GcRpc, Error>;
+impl<F: TableSchema> Rpc for GcRpc<F> {
+	type Response = Result<GcRpc<F>, Error>;
 }
 
 impl<F: TableSchema, R: TableReplication> TableGc<F, R> {
@@ -110,9 +110,8 @@ impl<F: TableSchema, R: TableReplication> TableGc<F, R> {
 			todo_entry.value = self
 				.data
 				.store
-				.get(&todo_entry.key[..])?
-				.filter(|v| blake2sum(&v[..]) == vhash)
-				.map(|v| v.to_vec());
+				.get(&todo_entry.key)?
+				.filter(|v| blake2sum(v.as_bytes()) == vhash);
 
 			if todo_entry.value.is_some() {
 				entries.push(todo_entry);
@@ -152,7 +151,7 @@ impl<F: TableSchema, R: TableReplication> TableGc<F, R> {
 		// handle them together.
 		let mut partitions = HashMap::new();
 		for entry in entries {
-			let pkh = Hash::try_from(&entry.key[..32]).unwrap();
+			let pkh = entry.key.partition();
 			let mut nodes = self.data.replication.storage_nodes(&pkh)?;
 			nodes.retain(|x| *x != self.system.id);
 			nodes.sort();
@@ -198,7 +197,7 @@ impl<F: TableSchema, R: TableReplication> TableGc<F, R> {
 	async fn try_send_and_delete(
 		&self,
 		nodes: Vec<Uuid>,
-		mut items: Vec<GcTodoEntry>,
+		mut items: Vec<GcTodoEntry<F>>,
 	) -> Result<(), Error> {
 		let n_items = items.len();
 
@@ -215,11 +214,11 @@ impl<F: TableSchema, R: TableReplication> TableGc<F, R> {
 
 		// Here, we store in updates all of the tombstones to send for step 1,
 		// and in deletes the list of keys and hashes of value for step 2.
-		let mut updates = vec![];
+		let mut updates: Vec<EntryBytes<F>> = vec![];
 		let mut deletes = vec![];
 		for item in items.iter_mut() {
-			updates.push(ByteBuf::from(item.value.take().unwrap()));
-			deletes.push((ByteBuf::from(item.key.clone()), item.value_hash));
+			updates.push(item.value.take().unwrap());
+			deletes.push((item.key.clone(), item.value_hash));
 		}
 
 		// Step 1: ensure everyone is at least at tombstone in CRDT lattice
@@ -263,7 +262,7 @@ impl<F: TableSchema, R: TableReplication> TableGc<F, R> {
 		// We now remove them all from our local table and from the GC todo list.
 		for item in items {
 			self.data
-				.delete_if_equal_hash(&item.key[..], item.value_hash)
+				.delete_if_equal_hash(&item.key, item.value_hash)
 				.err_context("GC: local delete tombstones")?;
 			item.remove_if_equal(&self.data.gc_todo)
 				.err_context("GC: remove from todo list after successful GC")?;
@@ -273,8 +272,12 @@ impl<F: TableSchema, R: TableReplication> TableGc<F, R> {
 	}
 }
 
-impl<F: TableSchema, R: TableReplication> EndpointHandler<GcRpc> for TableGc<F, R> {
-	async fn handle(self: &Arc<Self>, message: &GcRpc, _from: NodeID) -> Result<GcRpc, Error> {
+impl<F: TableSchema, R: TableReplication> EndpointHandler<GcRpc<F>> for TableGc<F, R> {
+	async fn handle(
+		self: &Arc<Self>,
+		message: &GcRpc<F>,
+		_from: NodeID,
+	) -> Result<GcRpc<F>, Error> {
 		match message {
 			GcRpc::Update(items) => {
 				self.data.update_many(items)?;
@@ -282,7 +285,7 @@ impl<F: TableSchema, R: TableReplication> EndpointHandler<GcRpc> for TableGc<F, 
 			}
 			GcRpc::DeleteIfEqualHash(items) => {
 				for (key, vhash) in items.iter() {
-					self.data.delete_if_equal_hash(&key[..], *vhash)?;
+					self.data.delete_if_equal_hash(key, *vhash)?;
 				}
 				Ok(GcRpc::Ok)
 			}
@@ -344,18 +347,18 @@ impl<F: TableSchema, R: TableReplication> Worker for GcWorker<F, R> {
 /// - value =  hash of the table entry to delete (the tombstone)
 ///   for verification purpose, because we don't want to delete
 ///   things that aren't tombstones
-pub(crate) struct GcTodoEntry {
+pub(crate) struct GcTodoEntry<F: TableSchema> {
 	tombstone_timestamp: u64,
-	key: Vec<u8>,
+	key: TreeKey,
 	value_hash: Hash,
-	value: Option<Vec<u8>>,
+	value: Option<EntryBytes<F>>,
 }
 
-impl GcTodoEntry {
+impl<F: TableSchema> GcTodoEntry<F> {
 	/// Creates a new `GcTodoEntry` (not saved in the db) from its components:
 	/// the key of an entry in the table, and the hash of the associated
 	/// serialized value
-	pub(crate) fn new(key: Vec<u8>, value_hash: Hash) -> Self {
+	pub(crate) fn new(key: TreeKey, value_hash: Hash) -> Self {
 		Self {
 			tombstone_timestamp: now_msec(),
 			key,
@@ -368,7 +371,7 @@ impl GcTodoEntry {
 	pub(crate) fn parse(db_k: &[u8], db_v: &[u8]) -> Self {
 		Self {
 			tombstone_timestamp: u64::from_be_bytes(db_k[0..8].try_into().unwrap()),
-			key: db_k[8..].to_vec(),
+			key: TreeKey::from_bytes(&db_k[8..]).unwrap(),
 			value_hash: Hash::try_from(db_v).unwrap(),
 			value: None,
 		}
@@ -399,7 +402,7 @@ impl GcTodoEntry {
 	fn todo_table_key(&self) -> Vec<u8> {
 		[
 			&u64::to_be_bytes(self.tombstone_timestamp)[..],
-			&self.key[..],
+			self.key.as_bytes(),
 		]
 		.concat()
 	}

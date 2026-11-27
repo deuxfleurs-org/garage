@@ -490,13 +490,8 @@ impl<'a> LockedHelper<'a> {
 			// 1. List all non-deleted buckets, so that we can fix bad aliases
 			let mut all_buckets: HashSet<Uuid> = HashSet::new();
 
-			for item in tx.range::<&[u8], _>(&self.0.bucket_table.data.store, ..)? {
-				let bucket = self
-					.0
-					.bucket_table
-					.data
-					.decode_entry(&(item?.1))
-					.map_err(db::TxError::Abort)?;
+			for item in self.0.bucket_table.data.store.tx_range(tx, ..)? {
+				let bucket = item?.1.decode_entry().map_err(db::TxError::Abort)?;
 				if !bucket.is_deleted() {
 					all_buckets.insert(bucket.id);
 				}
@@ -510,13 +505,8 @@ impl<'a> LockedHelper<'a> {
 
 			{
 				let mut delete_global = vec![];
-				for item in tx.range::<&[u8], _>(&self.0.bucket_alias_table.data.store, ..)? {
-					let mut alias = self
-						.0
-						.bucket_alias_table
-						.data
-						.decode_entry(&(item?.1))
-						.map_err(db::TxError::Abort)?;
+				for item in self.0.bucket_alias_table.data.store.tx_range(tx, ..)? {
+					let mut alias = item?.1.decode_entry().map_err(db::TxError::Abort)?;
 					if let Some(id) = alias.state.get().inner() {
 						if all_buckets.contains(id) {
 							// keep aliases
@@ -548,13 +538,8 @@ impl<'a> LockedHelper<'a> {
 			{
 				let mut delete_local = vec![];
 
-				for item in tx.range::<&[u8], _>(&self.0.key_table.data.store, ..)? {
-					let mut key = self
-						.0
-						.key_table
-						.data
-						.decode_entry(&(item?.1))
-						.map_err(db::TxError::Abort)?;
+				for item in self.0.key_table.data.store.tx_range(tx, ..)? {
+					let mut key = item?.1.decode_entry().map_err(db::TxError::Abort)?;
 					let Some(p) = key.state.as_option_mut() else {
 						continue;
 					};
@@ -601,13 +586,8 @@ impl<'a> LockedHelper<'a> {
 			// 5. Fix the bucket table to ensure consistency
 			let mut bucket_updates = vec![];
 
-			for item in tx.range::<&[u8], _>(&self.0.bucket_table.data.store, ..)? {
-				let bucket = self
-					.0
-					.bucket_table
-					.data
-					.decode_entry(&(item?.1))
-					.map_err(db::TxError::Abort)?;
+			for item in self.0.bucket_table.data.store.tx_range(tx, ..)? {
+				let bucket = item?.1.decode_entry().map_err(db::TxError::Abort)?;
 				let mut bucket2 = bucket.clone();
 				let Some(param) = bucket2.state.as_option_mut() else {
 					continue;

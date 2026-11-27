@@ -4,6 +4,7 @@ use garage_util::data::*;
 use garage_util::error::Error as GarageError;
 use garage_util::time::now_msec;
 
+use garage_table::data::TreeKey;
 use garage_table::EmptyKey;
 
 use garage_model::garage::Garage;
@@ -209,12 +210,12 @@ fn find_block_hash_by_prefix(garage: &Arc<Garage>, prefix: &str) -> Result<Hash,
 		.block_ref_table
 		.data
 		.store
-		.range(&prefix_bin[..]..)
+		.range(TreeKey::min_of_prefix(&prefix_bin)..)
 		.map_err(GarageError::from)?;
 	let mut found = None;
 	for item in iter {
 		let (k, _v) = item.map_err(GarageError::from)?;
-		let hash = Hash::try_from(&k[..32]).unwrap();
+		let hash = k.partition();
 		if hash.as_slice()[..prefix_bin.len()] != prefix_bin {
 			break;
 		}

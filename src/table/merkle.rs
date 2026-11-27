@@ -63,7 +63,13 @@ pub enum MerkleNode {
 
 	// A final node for an item
 	// Contains the full key of the item and the hash of the value
-	Leaf(Vec<u8>, Hash),
+	Leaf(TreeKey, Hash),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MerkleUpdate {
+	Tombstone,
+	Update(Hash),
 }
 
 impl<F: TableSchema, R: TableReplication> MerkleUpdater<F, R> {
@@ -82,38 +88,30 @@ impl<F: TableSchema, R: TableReplication> MerkleUpdater<F, R> {
 
 	fn updater_loop_iter(&self) -> Result<WorkerState, Error> {
 		if let Some((key, valhash)) = self.data.merkle_todo.first()? {
-			self.update_item(&key, &valhash)?;
+			self.update_item(key, valhash)?;
 			Ok(WorkerState::Busy)
 		} else {
 			Ok(WorkerState::Idle)
 		}
 	}
 
-	fn update_item(&self, k: &[u8], vhash_by: &[u8]) -> Result<(), Error> {
-		let khash = blake2sum(k);
-
-		let new_vhash = if vhash_by.is_empty() {
-			None
-		} else {
-			Some(Hash::try_from(vhash_by).unwrap())
-		};
+	fn update_item(&self, k: TreeKey, new_vhash: MerkleUpdate) -> Result<(), Error> {
+		let khash = blake2sum(k.as_bytes());
 
 		let key = MerkleNodeKey {
-			partition: self
-				.data
-				.replication
-				.partition_of(&Hash::try_from(&k[0..32]).unwrap())?,
+			partition: self.data.replication.partition_of(&k.partition())?,
 			prefix: vec![],
 		};
 		self.data
 			.merkle_tree
 			.db()
-			.transaction(|tx| self.update_item_rec(tx, k, &khash, &key, new_vhash))?;
+			.transaction(|tx| self.update_item_rec(tx, &k, &khash, &key, &new_vhash))?;
 
 		let deleted = self.data.merkle_todo.db().transaction(|tx| {
-			let remove = matches!(tx.get(&self.data.merkle_todo, k)?, Some(ov) if ov == vhash_by);
+			let remove =
+				matches!(self.data.merkle_todo.tx_get(tx, &k)?, Some(ov) if ov == new_vhash);
 			if remove {
-				tx.remove(&self.data.merkle_todo, k)?;
+				self.data.merkle_todo.tx_remove(tx, &k)?;
 			}
 			Ok(remove)
 		})?;
@@ -122,7 +120,7 @@ impl<F: TableSchema, R: TableReplication> MerkleUpdater<F, R> {
 			debug!(
 				"({}) Item not deleted from Merkle todo because it changed: {:?}",
 				F::TABLE_NAME,
-				k
+				k.as_bytes()
 			);
 		}
 		Ok(())
@@ -131,10 +129,10 @@ impl<F: TableSchema, R: TableReplication> MerkleUpdater<F, R> {
 	fn update_item_rec(
 		&self,
 		tx: &mut db::Transaction<'_>,
-		k: &[u8],
+		k: &TreeKey,
 		khash: &Hash,
 		key: &MerkleNodeKey,
-		new_vhash: Option<Hash>,
+		new_vhash: &MerkleUpdate,
 	) -> db::TxResult<Option<Hash>, Error> {
 		let i = key.prefix.len();
 
@@ -143,7 +141,10 @@ impl<F: TableSchema, R: TableReplication> MerkleUpdater<F, R> {
 		// This update is an Option<_>, so that it is None if the update is a no-op
 		// and we can thus skip recalculating and re-storing everything
 		let mutate = match self.read_node_txn(tx, key)? {
-			MerkleNode::Empty => new_vhash.map(|vhv| MerkleNode::Leaf(k.to_vec(), vhv)),
+			MerkleNode::Empty => match new_vhash {
+				MerkleUpdate::Tombstone => None,
+				MerkleUpdate::Update(vhv) => Some(MerkleNode::Leaf(k.clone(), *vhv)),
+			},
 			MerkleNode::Intermediate(mut children) => {
 				let key2 = key.next_key(khash);
 				if let Some(subhash) = self.update_item_rec(tx, k, khash, &key2, new_vhash)? {
@@ -189,21 +190,21 @@ impl<F: TableSchema, R: TableReplication> MerkleUpdater<F, R> {
 				}
 			}
 			MerkleNode::Leaf(exlf_k, exlf_vhash) => {
-				if exlf_k == k {
+				if &exlf_k == k {
 					// This leaf is for the same key that the one we are updating
 					match new_vhash {
-						Some(vhv) if vhv == exlf_vhash => None,
-						Some(vhv) => Some(MerkleNode::Leaf(k.to_vec(), vhv)),
-						None => Some(MerkleNode::Empty),
+						MerkleUpdate::Update(vhv) if *vhv == exlf_vhash => None,
+						MerkleUpdate::Update(vhv) => Some(MerkleNode::Leaf(k.clone(), *vhv)),
+						MerkleUpdate::Tombstone => Some(MerkleNode::Empty),
 					}
 				} else {
 					// This is an only leaf for another key
-					if new_vhash.is_some() {
+					if matches!(new_vhash, MerkleUpdate::Update(_)) {
 						// Move that other key to a subnode, create another subnode for our
 						// insertion and replace current node by an intermediary node
 						let mut int = vec![];
 
-						let exlf_khash = blake2sum(&exlf_k[..]);
+						let exlf_khash = blake2sum(exlf_k.as_bytes());
 						assert_eq!(khash.as_slice()[..i], exlf_khash.as_slice()[..i]);
 
 						{
@@ -211,10 +212,10 @@ impl<F: TableSchema, R: TableReplication> MerkleUpdater<F, R> {
 							let exlf_sub_hash = self
 								.update_item_rec(
 									tx,
-									&exlf_k[..],
+									&exlf_k,
 									&exlf_khash,
 									&exlf_subkey,
-									Some(exlf_vhash),
+									&MerkleUpdate::Update(exlf_vhash),
 								)?
 								.unwrap();
 							intermediate_set_child(&mut int, exlf_subkey.prefix[i], exlf_sub_hash);
@@ -367,6 +368,32 @@ impl MerkleNode {
 
 	pub fn is_empty(&self) -> bool {
 		*self == MerkleNode::Empty
+	}
+}
+
+impl db::DbBytes for MerkleUpdate {
+	fn encode(&self) -> Vec<u8> {
+		match self {
+			Self::Tombstone => vec![],
+			Self::Update(h) => h.to_vec(),
+		}
+	}
+
+	fn decode(bytes: &[u8]) -> std::result::Result<Self, db::DecodeError> {
+		if bytes.is_empty() {
+			Ok(Self::Tombstone)
+		} else {
+			let h = Hash::try_from(bytes).ok_or_else(|| {
+				db::DecodeError(
+					format!(
+						"MerkleUpdate: expected 0 or 32 bytes, got {}",
+						bytes.len()
+					)
+					.into(),
+				)
+			})?;
+			Ok(Self::Update(h))
+		}
 	}
 }
 

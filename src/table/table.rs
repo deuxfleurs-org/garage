@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use futures::stream::*;
 use serde::{Deserialize, Serialize};
-use serde_bytes::ByteBuf;
 
 use opentelemetry::{
 	trace::{FutureExt, TraceContextExt, Tracer},
@@ -17,7 +16,6 @@ use garage_util::background::BackgroundRunner;
 use garage_util::data::*;
 use garage_util::error::Error;
 use garage_util::metrics::RecordDuration;
-use garage_util::migrate::Migrate;
 
 use garage_rpc::rpc_helper::QuorumSetResultTracker;
 use garage_rpc::system::System;
@@ -43,11 +41,12 @@ pub struct Table<F: TableSchema, R: TableReplication> {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(bound = "F: TableSchema")]
 pub(crate) enum TableRpc<F: TableSchema> {
 	Ok,
 
 	ReadEntry(F::P, F::S),
-	ReadEntryResponse(Option<ByteBuf>),
+	ReadEntryResponse(Option<EntryBytes<F>>),
 
 	// Read range: read all keys in partition P, possibly starting at a certain sort key offset
 	ReadRange {
@@ -58,7 +57,7 @@ pub(crate) enum TableRpc<F: TableSchema> {
 		enumeration_order: EnumerationOrder,
 	},
 
-	Update(Vec<Arc<ByteBuf>>),
+	Update(Vec<Arc<EntryBytes<F>>>),
 }
 
 impl<F: TableSchema> Rpc for TableRpc<F> {
@@ -127,7 +126,7 @@ impl<F: TableSchema, R: TableReplication> Table<F, R> {
 		let hash = e.partition_key().hash();
 		let who = self.data.replication.write_sets(&hash)?;
 
-		let e_enc = Arc::new(ByteBuf::from(e.encode()?));
+		let e_enc = Arc::new(EntryBytes::from_entry(e)?);
 		let rpc = TableRpc::<F>::Update(vec![e_enc]);
 
 		self.system
@@ -211,7 +210,7 @@ impl<F: TableSchema, R: TableReplication> Table<F, R> {
 				// nodes but in possibly different orders
 				set.sort();
 			}
-			let e_enc = Arc::new(ByteBuf::from(entry.encode()?));
+			let e_enc = Arc::new(EntryBytes::from_entry(entry)?);
 			entries_vec.push((write_sets, e_enc));
 		}
 
@@ -376,7 +375,7 @@ impl<F: TableSchema, R: TableReplication> Table<F, R> {
 				if let TableRpc::ReadEntryResponse(value) = resp {
 					if let Some(v_bytes) = value {
 						vals_nb += 1;
-						let v = self.data.decode_entry(v_bytes.as_slice())?;
+						let v = v_bytes.decode_entry()?;
 						ret = match ret {
 							None => Some(v),
 							Some(mut x) => {
@@ -509,14 +508,14 @@ impl<F: TableSchema, R: TableReplication> Table<F, R> {
 			)
 			.await?;
 
-		let mut ret: BTreeMap<Vec<u8>, F::E> = BTreeMap::new();
+		let mut ret: BTreeMap<TreeKey, F::E> = BTreeMap::new();
 		let mut to_repair = BTreeSet::new();
 		{
-			let mut all_entries: BTreeMap<Vec<u8>, Vec<F::E>> = BTreeMap::new();
+			let mut all_entries: BTreeMap<TreeKey, Vec<F::E>> = BTreeMap::new();
 			for resp in &resps {
 				if let TableRpc::Update(entries) = resp {
 					for entry_bytes in entries.iter() {
-						let entry = self.data.decode_entry(entry_bytes.as_slice())?;
+						let entry = entry_bytes.decode_entry()?;
 						let entry_key = self.data.tree_key(entry.partition_key(), entry.sort_key());
 						all_entries.entry(entry_key).or_default().push(entry);
 					}
@@ -583,8 +582,8 @@ impl<F: TableSchema, R: TableReplication> Table<F, R> {
 		partition_key: &F::P,
 		sort_key: &F::S,
 	) -> Result<Option<F::E>, Error> {
-		let bytes = self.data.read_entry(partition_key, sort_key)?;
-		bytes.map(|b| self.data.decode_entry(&b)).transpose()
+		let entry_bytes = self.data.read_entry(partition_key, sort_key)?;
+		entry_bytes.map(|b| b.decode_entry()).transpose()
 	}
 
 	// =============== UTILITY FUNCTION FOR CLIENT OPERATIONS ===============
@@ -592,7 +591,7 @@ impl<F: TableSchema, R: TableReplication> Table<F, R> {
 	pub async fn repair_on_read(&self, who: &[Uuid], what: &[&F::E]) -> Result<(), Error> {
 		let what_enc = what
 			.iter()
-			.map(|v| Ok(Arc::new(ByteBuf::from(v.encode()?))))
+			.map(|v| Ok(Arc::new(EntryBytes::from_entry(*v)?)))
 			.collect::<Result<Vec<_>, Error>>()?;
 		self.system
 			.rpc_helper()

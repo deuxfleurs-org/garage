@@ -11,6 +11,7 @@ use garage_util::error::Error;
 use garage_util::persister::PersisterShared;
 use garage_util::time::*;
 
+use garage_table::data::TreeKey;
 use garage_table::EmptyKey;
 
 use crate::bucket_table::*;
@@ -46,7 +47,7 @@ enum State {
 	Completed(NaiveDate),
 	Running {
 		date: NaiveDate,
-		pos: Vec<u8>,
+		pos: TreeKey,
 		counter: usize,
 		objects_expired: usize,
 		mpu_aborted: usize,
@@ -98,7 +99,7 @@ impl State {
 		info!("Starting lifecycle worker for {}", date);
 		State::Running {
 			date,
-			pos: vec![],
+			pos: TreeKey::min(),
 			counter: 0,
 			objects_expired: 0,
 			mpu_aborted: 0,
@@ -165,7 +166,7 @@ impl Worker for LifecycleWorker {
 						.object_table
 						.data
 						.store
-						.get_gt(&pos)?
+						.get_gt(pos)?
 					{
 						None => {
 							info!("Lifecycle worker finished for {}, objects expired: {}, mpu aborted: {}", date, *objects_expired, *mpu_aborted);
@@ -177,7 +178,7 @@ impl Worker for LifecycleWorker {
 						Some((k, v)) => (v, k),
 					};
 
-					let object = self.garage.object_table.data.decode_entry(&object_bytes)?;
+					let object = object_bytes.decode_entry()?;
 					let skip = process_object(
 						&self.garage,
 						*date,
@@ -190,12 +191,8 @@ impl Worker for LifecycleWorker {
 
 					*counter += 1;
 					if skip == Skip::SkipBucket {
-						let bucket_id_len = object.bucket_id.as_slice().len();
-						assert_eq!(
-							next_pos.get(..bucket_id_len),
-							Some(object.bucket_id.as_slice())
-						);
-						let last_bucket_pos = [&next_pos[..bucket_id_len], &[0xFFu8][..]].concat();
+						assert_eq!(next_pos.partition().as_slice(), object.bucket_id.as_slice());
+						let last_bucket_pos = TreeKey::new(next_pos.partition(), &[0xFFu8]);
 						*pos = std::cmp::max(next_pos, last_bucket_pos);
 					} else {
 						*pos = next_pos;
