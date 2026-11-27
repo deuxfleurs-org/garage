@@ -24,10 +24,18 @@ pub trait DbBytes: Sized {
 /// for any `a, b: Self`, `a.cmp(&b) == a.encode().cmp(&b.encode())`.
 pub trait DbOrdKey: DbBytes + Ord {}
 
-#[derive(Clone)]
 pub struct TypedTree<K, V> {
 	inner: Tree,
 	_phantom: PhantomData<[(K, V)]>,
+}
+
+impl<K, V> Clone for TypedTree<K, V> {
+	fn clone(&self) -> Self {
+		Self {
+			inner: self.inner.clone(),
+			_phantom: PhantomData,
+		}
+	}
 }
 
 impl<K: DbBytes, V: DbBytes> TypedTree<K, V> {
