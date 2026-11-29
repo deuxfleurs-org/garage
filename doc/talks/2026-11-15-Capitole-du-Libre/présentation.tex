@@ -1,0 +1,317 @@
+\documentclass[11pt, aspectratio=1610]{beamer}
+\usetheme{Warsaw}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usepackage{graphicx}
+\usepackage{emoji}
+\usepackage{xcolor}
+\usepackage{setspace}
+\usepackage{todonotes}
+\presetkeys{todonotes}{inline}{}
+\renewcommand{\baselinestretch}{1.25}
+
+\usetikzlibrary{arrows,arrows.meta}
+
+\definecolor{orange_garage}{RGB}{255,147,41}
+\definecolor{gris_garage}{RGB}{78,78,78}
+
+\author[Association Deuxfleurs]{~\linebreak \large Vincent Giraud}
+\title[Garage: où en est-on?]{Garage: où en est-on?}
+%\setbeamercovered{transparent} 
+%\setbeamertemplate{navigation symbols}{} 
+\date{\large Capitole du Libre 2026\linebreak
+
+\footnotesize Dimanche 15 novembre 2026\linebreak
+
+\vspace{1cm}
+
+\scriptsize Aucune intelligence artificielle n'a été utilisée dans la confection de cette présentation.
+} 
+
+\setbeamercolor{palette primary}{fg=gris_garage,bg=orange_garage}
+\setbeamercolor{palette secondary}{fg=gris_garage,bg=gris_garage}
+\setbeamercolor{palette tiertary}{fg=white,bg=gris_garage}
+\setbeamercolor{palette quaternary}{fg=white,bg=gris_garage}
+\setbeamercolor{navigation symbols}{fg=black, bg=white}
+\setbeamercolor{navigation symbols dimmed}{fg=darkgray, bg=white}
+\setbeamercolor{frametitle}{fg=gris_garage, bg=orange_garage}
+\setbeamercolor{frametitle right}{fg=gris_garage, bg=orange_garage}
+\setbeamercolor{itemize item}{fg=gris_garage}
+\setbeamertemplate{itemize item}[circle]
+
+\setbeamertemplate{navigation symbols}
+{
+  \usebeamerfont{footline}%
+  \insertframenumber/\inserttotalframenumber
+}
+
+\setbeamertemplate{headline}
+{%
+  \leavevmode%
+  \begin{beamercolorbox}[wd=.5\paperwidth,ht=2.5ex,dp=1.125ex]{section in head/foot}%
+    \hbox to .5\paperwidth{\hfil\insertsectionhead\hfil}
+  \end{beamercolorbox}%
+  \begin{beamercolorbox}[wd=.5\paperwidth,ht=2.5ex,dp=1.125ex]{subsection in head/foot}%
+    \hbox to .5\paperwidth{\hfil\insertsubsectionhead\hfil}
+  \end{beamercolorbox}%
+}
+\addtobeamertemplate{footnote}{}{\vspace{2ex}}
+
+\begin{document}
+\setemojifont{Twemoji}
+\begin{frame}
+\titlepage
+\end{frame}
+
+\section{Introduction}
+\subsection{Deuxfleurs}
+\begin{frame}
+\begin{columns}
+\column{0.5 \linewidth}
+\begin{center}
+\includegraphics[width=3.5cm]{ressources/deuxfleurs-logo.png}\linebreak
+
+\texttt{https://deuxfleurs.fr}
+\end{center}
+\column{0.4 \linewidth}
+\begin{center}
+Deuxfleurs est une association militant en faveur d'un internet plus convivial, avec une organisation et des rapports de force repensés.\linebreak
+
+Nous faisons partie du CHATONS\footnote[frame]{Collectif des Hébergeurs Alternatifs, Transparents, Ouverts, Neutres et Solidaires} depuis avril 2022.
+
+\includegraphics[width=2cm]{ressources/logo_chatons.png}
+\end{center}
+\end{columns}
+\end{frame}
+
+\subsection{S3:  quèsaco ?}
+\begin{frame}
+\begin{columns}
+\begin{column}{0.5 \linewidth}
+\begin{center}
+  \textbf{Systèmes de fichiers}
+\end{center}
+
+\begin{minipage}[t][5cm][c]{\textwidth}
+\begin{itemize}
+\item Abstraction au-dessus d'un bloc de stockage continu 
+\item Souvent conçus pour un stockage local
+\item API POSIX complexe
+\end{itemize}
+\end{minipage}
+\end{column}
+\vrule{}
+\begin{column}{0.5 \linewidth}
+\begin{center}
+  \textbf{S3}
+\end{center}
+\begin{minipage}[t][5cm][c]{\textwidth}
+\begin{itemize}
+\item Abstraction très forte, souvent au-dessus de systèmes de fichiers
+\item Prévu pour une utilisation distante et distribuée
+\item API simple et volontairement limitée
+\end{itemize}
+
+\begin{center}
+  « \textit{malloc for the internet} »
+\end{center}
+\end{minipage}
+\end{column}
+\end{columns}
+\end{frame}
+% un système de fichier c'est une abstraction d'un bloc de stockage (1To = mille milliards d'octets contigus, organise mes fichiers là-dedans). S3 est une abstraction plus forte encore, qui prend un « espace de stockage » de quelque forme qu'il soit, où qu'il soit, et en obtient du stockage clé/valeur.
+% S3 API simple : getObject et PutObject, c'est tout. Possible de lire partiellement un fichier mais quand on en écrit un, on est obligé de l'écrire en entier
+% en fait S3 est la brique fondatrice du cloud apparu fin 2000 : donc les contraintes de distributivités et de consensus ont largement été prises en compte
+% d'ailleurs les serveurs S3 fonctionnent par dessus un système de fichier, donc S3 n'est pas vraiment un remplacement des systèmes de fichier
+
+\section{Garage}
+\subsection{Présentation}
+\begin{frame}
+\begin{tikzpicture}[remember picture, overlay]
+  \node (garage) at ([xshift=-3.5cm, yshift=1.5cm] current page.center) {\includegraphics[width=4cm]{ressources/garage-logo.png}};
+  \node (URL) at ([xshift=-3.5cm, yshift=-3.00cm] current page.center) {\texttt{https://garagehq.deuxfleurs.fr/}};
+
+  \node at ([xshift=-4.3cm, yshift=-1.75cm] current page.center) {\includegraphics[height=1.00cm]{ressources/agpl-v3-logo.png}};
+  \node at ([xshift=-2.0cm, yshift=-1.75cm] current page.center) {\includegraphics[height=1.10cm]{ressources/rust-logo.png}};
+
+  \pgfmathsetlengthmacro{\vert}{4.5cm}
+
+  \onslide<2->
+  {
+    \node (logo_a) at ([xshift=\vert, yshift=3.25cm] current page.center) {\includegraphics[width=1.75cm]{ressources/cyberduck-logo.png}};
+    \node (logo_b) at ([xshift=\vert, yshift=1.40cm] current page.center) {\includegraphics[width=3cm]{ressources/mastodon-logo.png}};
+    \node (logo_c) at ([xshift=\vert, yshift=0.25cm] current page.center) {\includegraphics[width=2.25cm]{ressources/matrix-logo.png}};
+    \node (logo_d) at ([xshift=\vert, yshift=-1.25cm] current page.center) {\includegraphics[width=2.25cm]{ressources/nextcloud-logo.png}};
+    \node (logo_e) at ([xshift=\vert, yshift=-2.60cm] current page.center) {\includegraphics[width=3cm]{ressources/peertube-logo.png}};
+    \node (logo_f) at ([xshift=\vert, yshift=-3.60cm] current page.center) {\includegraphics[width=3cm]{ressources/rclone-logo.png}};
+    
+    \draw [arrows={-Triangle[angle=90:0.5cm]}, line width=1mm] (logo_a.west) -- ([xshift=0.5cm, yshift=1.75cm] garage.east);
+    \draw [arrows={-Triangle[angle=90:0.5cm]}, line width=1mm] (logo_b.west) -- ([xshift=0.5cm, yshift=1.05cm] garage.east);
+    \draw [arrows={-Triangle[angle=90:0.5cm]}, line width=1mm] (logo_c.west) -- ([xshift=0.5cm, yshift=0.35cm] garage.east);
+    \draw [arrows={-Triangle[angle=90:0.5cm]}, line width=1mm] (logo_d.west) -- ([xshift=0.5cm, yshift=-0.35cm] garage.east);
+    \draw [arrows={-Triangle[angle=90:0.5cm]}, line width=1mm] (logo_e.west) -- ([xshift=0.5cm, yshift=-1.05cm] garage.east);
+    \draw [arrows={-Triangle[angle=90:0.5cm]}, line width=1mm] (logo_f.west) -- ([xshift=0.5cm, yshift=-1.75cm] garage.east);
+  }
+  
+\end{tikzpicture}
+\end{frame}
+
+\begin{frame}
+\begin{center}
+\includegraphics[width=14cm]{ressources/zones.png}
+\end{center}
+\end{frame}
+
+\begin{frame}
+\begin{center}
+  \include{schéma europe}
+
+  \vspace{0.50cm}
+\end{center}
+\end{frame}
+
+\begin{frame}
+\begin{center}
+\includegraphics[width=13.25cm]{ressources/rpc-amplification.png}
+\end{center}
+\end{frame}
+
+\subsection{À savoir avant d'installer}
+\begin{frame}{Considérations matérielles}
+  \begin{itemize}
+  \item L'emplacement du dossier \texttt{metadata} est crucial:
+    \begin{itemize}
+    \item pas de stockage réseau (NFS, SMB, etc.)
+    \item dès qu'on dépasse l'utilisation personnelle, privilégier la mémoire flash
+    \item en cas de grosse infrastructure, choisir spécifiquement de la mémoire flash supportant les écritures intensives
+    \end{itemize}
+  \item Pour le dossier \texttt{data} :
+    \begin{itemize}
+    \item des disques durs rotatifs volumineux seront adaptés
+    \item Garage supporte lui-même la répartition sur plusieurs disques
+    \end{itemize}
+  \item Pour le processeur et la mémoire vive, les requis sont très bas
+  \end{itemize}
+\end{frame}
+
+\begin{frame}
+\begin{center}
+\includegraphics[width=14cm]{ressources/neptune.jpg}
+\end{center}
+\end{frame}
+
+\begin{frame}{Considérations logicielles}
+  \begin{itemize}
+  \item Pas de support de TLS inclus, venez avec votre propre proxy
+  \item Le facteur de réplication est compliqué à changer
+  \item Attention à la région par défaut (\texttt{garage} et non \texttt{us-east-1})
+  \item Pas d'accès anonyme, à moins d'exposer un bucket en tant que site
+  \item Une machine qui ne stocke aucune donnée peut être configurée comme une passerelle
+  \item Plusieurs types de base sont supportés pour les métadonnées: SQLite, LMDB, \emoji{warning}~Fjall~\emoji{warning}
+  \end{itemize}
+\end{frame}
+
+\subsection{Ses modes d'utilisation}
+\begin{frame}
+\begin{columns}
+\begin{column}{0.5 \linewidth}
+\begin{center}
+  \textbf{En multisites}
+\end{center}
+
+\begin{itemize}
+\item essayer d'avoir au moins 3 zones bien géo-distribuées
+\item attention au dimensionnement des connexions réseau
+\item surveiller les métriques de sa grappe
+\end{itemize}
+\end{column}
+\vrule{}
+\begin{column}{0.5 \linewidth}
+\begin{center}
+  \textbf{En monosite}
+\end{center}
+\begin{itemize}
+\item sauvegarder, sauvegarder, sauvegarder (surtout les métadonnées)
+\item configurer les métadonnées en sqlite pour mieux résister aux coupures de courant
+\end{itemize}
+\end{column}
+\end{columns}
+
+\vspace{1cm}
+
+\begin{center}
+  Deuxfleurs maintient une grappe de 9To sur 3 zones depuis 5 ans.\\Des infrastructures opérant à l'échelle du pétaoctet existent!
+\end{center}
+\end{frame}
+
+\subsection{Surveiller son fonctionnement}
+\begin{frame}
+  \begin{center}
+    \includegraphics[height=9cm]{ressources/garage-stats.png}
+  \end{center}
+\end{frame}
+
+\subsection{Porter une infrastructure existante}
+\begin{frame}{Migrer depuis Minio}
+  \Large
+  \begin{itemize}
+  \setlength{\itemsep}{1cm}
+  \item Répertorier les buckets et clés que l'on a sur Minio
+  \item Les recréer sur Garage
+  \item Itérer sur chaque bucket pour copier le contenu avec rclone
+  \end{itemize}
+\end{frame}
+
+\subsection{Chronologie}
+\begin{frame}
+  \begin{tikzpicture}[overlay, remember picture]
+    \pgfmathsetlengthmacro{\origineX}{-6.75cm}
+    \draw [arrows={-Triangle[angle=90:0.8cm]}, line width=2mm] ([xshift=\origineX , yshift=0cm] current page.center) -- ([xshift=7.25cm, yshift=0cm] current page.center);
+
+    \pgfmathsetlengthmacro{\ecart}{2.5 cm}
+    \draw [line width=2mm] ([xshift={\origineX + 0*\ecart }, yshift=0.5cm] current page.center) node [above] {\textbf{2021}} -- ++(0, -1cm) node [below, align=center, text width=2.0cm] {Sortie en beta (0.3)};
+    \draw [line width=2mm] ([xshift={\origineX + 1*\ecart }, yshift=0.5cm] current page.center) node [above] {\textbf{2022}} -- ++(0, -1cm) node [below, align=center, text width=2.0cm] {Fin de la beta (0.7)};
+    \draw [line width=2mm] ([xshift={\origineX + 2*\ecart }, yshift=0.5cm] current page.center) node [above] {\textbf{2023}} -- ++(0, -1cm) node [below, align=center, text width=2.0cm] {};
+    \draw [line width=2mm] ([xshift={\origineX + 3*\ecart }, yshift=0.5cm] current page.center) node [above] {\textbf{2024}} -- ++(0, -1cm) node [below, align=center, text width=2.0cm] {Version stable (1.0)};
+    \draw [line width=2mm] ([xshift={\origineX + 4*\ecart }, yshift=0.5cm] current page.center) node [above] {\textbf{2025}} -- ++(0, -1cm) node [below, align=center, text width=2.0cm] {Version stable (2.0)};
+    \draw [line width=2mm] ([xshift={\origineX + 5*\ecart }, yshift=0.5cm] current page.center) node [above] {\textbf{Maintenant}} -- ++(0, -1cm) node [below, align=center, text width=2.0cm] {};
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}
+  \begin{center}
+    \includegraphics[height=7.75cm]{ressources/web_UI.png}
+  \end{center}
+\end{frame}
+
+\section{Conclusion}
+\subsection{Traction}
+\begin{frame}
+  \begin{center}
+    \includegraphics[height=8.00cm]{ressources/téléchargements.png}
+  \end{center}
+\end{frame}
+
+\subsection{Moyens de contact}
+\begin{frame}
+  \begin{center}
+    \Large Merci pour votre attention!
+  \end{center}
+
+  \vspace{1cm}
+
+  Site web: \texttt{https://garagehq.deuxfleurs.fr}
+
+  \vspace{0.5cm}
+
+  Salon Matrix: \texttt{\#garage:deuxfleurs.fr}
+
+  \vspace{0.5cm}
+  
+  Adresse courriel: \texttt{garagehq@deuxfleurs.fr}
+\end{frame}
+\end{document}
