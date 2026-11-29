@@ -73,8 +73,8 @@ impl ClientConn {
 
 		let mut hs_proc = async || {
 			// Handshake step 1: client to server
-			let len_enc = noise.write_message(&[], &mut buf_enc[..])?;
-			write_chunk(pin!(&mut socket), &buf_enc[..len_enc]).await?;
+			let len_enc = noise.write_message(&[], &mut buf_enc[CHUNK_HEADER_LEN..])?;
+			write_chunk(pin!(&mut socket), &mut buf_enc, len_enc).await?;
 
 			// Handshake step 2: server to client
 			let len_enc = read_chunk(pin!(&mut socket), &mut buf_enc).await?;
@@ -85,8 +85,9 @@ impl ClientConn {
 			// the server will check both
 			buf_plain[..32].copy_from_slice(&*netapp.id);
 			buf_plain[32..48].copy_from_slice(&netapp.version_tag[..]);
-			let len_enc = noise.write_message(&buf_plain[..48], &mut buf_enc[..])?;
-			write_chunk(pin!(&mut socket), &buf_enc[..len_enc]).await?;
+			let len_enc =
+				noise.write_message(&buf_plain[..48], &mut buf_enc[CHUNK_HEADER_LEN..])?;
+			write_chunk(pin!(&mut socket), &mut buf_enc, len_enc).await?;
 
 			Ok::<_, Error>(())
 		};
