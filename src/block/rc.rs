@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::convert::TryInto;
 use std::num::NonZeroU64;
 
@@ -136,16 +137,16 @@ impl BlockRc {
 }
 
 impl db::DbBytes for RcEntry {
-	fn encode(&self) -> Vec<u8> {
+	fn encode(&self) -> Cow<'_, [u8]> {
 		match self {
-			RcEntry::Present { count } => u64::to_be_bytes(count.get()).to_vec(),
-			RcEntry::Deletable { at_time } => {
-				[u64::to_be_bytes(0), u64::to_be_bytes(*at_time)].concat()
-			}
+			RcEntry::Present { count } => u64::to_be_bytes(count.get()).to_vec().into(),
+			RcEntry::Deletable { at_time } => [u64::to_be_bytes(0), u64::to_be_bytes(*at_time)]
+				.concat()
+				.into(),
 		}
 	}
 
-	fn decode(bytes: &[u8]) -> std::result::Result<Self, db::DecodeError> {
+	fn decode(bytes: Vec<u8>) -> std::result::Result<Self, db::DecodeError> {
 		if bytes.len() == 8 {
 			let count = NonZeroU64::new(u64::from_be_bytes(bytes.try_into().unwrap()))
 				.ok_or(db::DecodeError("invalid RC entry: zero count".into()))?;

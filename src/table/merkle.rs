@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -372,18 +373,18 @@ impl MerkleNode {
 }
 
 impl db::DbBytes for MerkleUpdate {
-	fn encode(&self) -> Vec<u8> {
+	fn encode(&self) -> Cow<'_, [u8]> {
 		match self {
-			Self::Tombstone => vec![],
-			Self::Update(h) => h.to_vec(),
+			Self::Tombstone => vec![].into(),
+			Self::Update(h) => h.to_vec().into(),
 		}
 	}
 
-	fn decode(bytes: &[u8]) -> std::result::Result<Self, db::DecodeError> {
+	fn decode(bytes: Vec<u8>) -> std::result::Result<Self, db::DecodeError> {
 		if bytes.is_empty() {
 			Ok(Self::Tombstone)
 		} else {
-			let h = Hash::try_from(bytes).ok_or_else(|| {
+			let h = Hash::try_from(&bytes).ok_or_else(|| {
 				db::DecodeError(
 					format!(
 						"MerkleUpdate: expected 0 or 32 bytes, got {}",

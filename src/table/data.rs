@@ -1,4 +1,5 @@
 use core::borrow::Borrow;
+use std::borrow::Cow;
 use std::convert::TryInto;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -454,14 +455,15 @@ impl TreeKey {
 }
 
 impl db::DbBytes for TreeKey {
-	fn encode(&self) -> Vec<u8> {
-		self.as_bytes().to_vec()
+	fn encode(&self) -> Cow<'_, [u8]> {
+		Cow::Borrowed(self.as_bytes())
 	}
 
-	fn decode(bytes: &[u8]) -> std::result::Result<Self, db::DecodeError> {
-		match Self::from_bytes(bytes) {
+	fn decode(bytes: Vec<u8>) -> std::result::Result<Self, db::DecodeError> {
+		let len = bytes.len();
+		match Self::from_vec(bytes) {
 			None => Err(db::DecodeError(
-				format!("TreeKey: expected at least 32 bytes, got {}", bytes.len()).into(),
+				format!("TreeKey: expected at least 32 bytes, got {}", len).into(),
 			)),
 			Some(k) => Ok(k),
 		}
@@ -508,14 +510,12 @@ impl<F: TableSchema> EntryBytes<F> {
 }
 
 impl<F: TableSchema> db::DbBytes for EntryBytes<F> {
-	fn encode(&self) -> Vec<u8> {
-		// TODO: avoid copy
-		self.bytes.to_vec()
+	fn encode(&self) -> Cow<'_, [u8]> {
+		Cow::Borrowed(&self.bytes)
 	}
 
-	fn decode(bytes: &[u8]) -> std::result::Result<Self, db::DecodeError> {
-		// TODO: avoid copy
-		Ok(Self::from_vec(bytes.to_vec()))
+	fn decode(bytes: Vec<u8>) -> std::result::Result<Self, db::DecodeError> {
+		Ok(Self::from_vec(bytes))
 	}
 }
 

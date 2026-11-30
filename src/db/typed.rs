@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::marker::PhantomData;
 use std::ops::{Bound, RangeBounds};
 
@@ -13,8 +14,8 @@ use super::{
 pub use super::Db;
 
 pub trait DbBytes: Sized {
-	fn encode(&self) -> Vec<u8>;
-	fn decode(bytes: &[u8]) -> std::result::Result<Self, DecodeError>;
+	fn encode(&self) -> Cow<'_, [u8]>;
+	fn decode(bytes: Vec<u8>) -> std::result::Result<Self, DecodeError>;
 }
 
 /// Subtrait of [`DbBytes`] for types used as tree keys with operations where order matters
@@ -57,7 +58,7 @@ impl<K: DbBytes, V: DbBytes> TypedTree<K, V> {
 	pub fn get(&self, key: &K) -> Result<Option<V>> {
 		self.inner
 			.get(key.encode())?
-			.map(|v| V::decode(&v).map_err(Error::from))
+			.map(|v| V::decode(v).map_err(Error::from))
 			.transpose()
 	}
 
@@ -83,7 +84,7 @@ impl<K: DbBytes, V: DbBytes> TypedTree<K, V> {
 
 	pub fn tx_get(&self, tx: &Transaction<'_>, key: &K) -> TxOpResult<Option<V>> {
 		tx.get(&self.inner, key.encode())?
-			.map(|v| V::decode(&v).map_err(TxOpError::from))
+			.map(|v| V::decode(v).map_err(TxOpError::from))
 			.transpose()
 	}
 
@@ -110,8 +111,8 @@ impl<K: DbOrdKey, V: DbBytes> TypedTree<K, V> {
 			.get_gt(from.encode())?
 			.map(|(k, v)| {
 				Ok((
-					K::decode(&k).map_err(Error::from)?,
-					V::decode(&v).map_err(Error::from)?,
+					K::decode(k).map_err(Error::from)?,
+					V::decode(v).map_err(Error::from)?,
 				))
 			})
 			.transpose()
@@ -198,8 +199,8 @@ impl<K: DbOrdKey, V: DbBytes> Iterator for TypedIter<'_, K, V> {
 		self.inner.next().map(|res| {
 			let (k, v) = res?;
 			Ok((
-				K::decode(&k).map_err(Error::from)?,
-				V::decode(&v).map_err(Error::from)?,
+				K::decode(k).map_err(Error::from)?,
+				V::decode(v).map_err(Error::from)?,
 			))
 		})
 	}
@@ -226,8 +227,8 @@ impl<K: DbOrdKey, V: DbBytes> Iterator for TypedTxIter<'_, K, V> {
 		self.inner.next().map(|res| {
 			let (k, v) = res?;
 			Ok((
-				K::decode(&k).map_err(TxOpError::from)?,
-				V::decode(&v).map_err(TxOpError::from)?,
+				K::decode(k).map_err(TxOpError::from)?,
+				V::decode(v).map_err(TxOpError::from)?,
 			))
 		})
 	}
@@ -242,8 +243,8 @@ fn encode_range<K: DbOrdKey, R: RangeBounds<K>>(range: R) -> (Bound<Vec<u8>>, Bo
 
 fn encode_bound<K: DbOrdKey>(bound: Bound<&K>) -> Bound<Vec<u8>> {
 	match bound {
-		Bound::Included(k) => Bound::Included(k.encode()),
-		Bound::Excluded(k) => Bound::Excluded(k.encode()),
+		Bound::Included(k) => Bound::Included(k.encode().to_vec()),
+		Bound::Excluded(k) => Bound::Excluded(k.encode().to_vec()),
 		Bound::Unbounded => Bound::Unbounded,
 	}
 }
