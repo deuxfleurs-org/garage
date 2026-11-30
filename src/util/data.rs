@@ -2,6 +2,7 @@
 use rand::Rng;
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::borrow::Cow;
 use std::fmt;
 
 /// An array of 32 bytes
@@ -156,11 +157,11 @@ pub fn gen_uuid() -> Uuid {
 }
 
 impl garage_db::DbBytes for FixedBytes32 {
-	fn encode(&self) -> Vec<u8> {
-		self.0.into()
+	fn encode(&self) -> Cow<'_, [u8]> {
+		Cow::Borrowed(&self.0)
 	}
-	fn decode(bytes: &[u8]) -> std::result::Result<Self, garage_db::DecodeError> {
-		Self::try_from(bytes).ok_or_else(|| {
+	fn decode(bytes: Vec<u8>) -> std::result::Result<Self, garage_db::DecodeError> {
+		Self::try_from(&bytes).ok_or_else(|| {
 			garage_db::DecodeError(
 				format!("invalid hash: expected 32 bytes, got {}", bytes.len()).into(),
 			)
