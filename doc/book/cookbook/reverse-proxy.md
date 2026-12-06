@@ -126,6 +126,11 @@ server {
     proxy_set_header Host $http_host;
     # Disable buffering to a temporary file.
     proxy_max_temp_file_size 0;
+    # Disable limits on big requests
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_cache off;
+    client_max_body_size 0;
   }
 }
 ```
