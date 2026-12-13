@@ -5,6 +5,10 @@ metadata:
   name: {{ include "garage.fullname" . }}-headless
   labels:
     {{- include "garage.labels" . | nindent 4 }}
+  {{- with .Values.service.headless.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   type: ClusterIP
   clusterIP: None

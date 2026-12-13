@@ -166,6 +166,9 @@ service:
     enabled: false
     # -- Annotations to add to the admin API service
     annotations: {}
+  headless:
+    # -- Annotations to add to the headless service
+    annotations: {}
 
 ingress:
   s3:
