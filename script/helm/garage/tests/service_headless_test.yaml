@@ -24,3 +24,25 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+  - it: renders no annotations on the headless service by default
+    asserts:
+      - notExists:
+          path: metadata.annotations
+
+  - it: adds custom annotations to the headless service
+    set:
+      service.headless.annotations:
+        my-annotation: my-value
+    asserts:
+      - equal:
+          path: metadata.annotations["my-annotation"]
+          value: my-value
+
+  - it: does not copy service.annotations to the headless service
+    set:
+      service.annotations:
+        my-annotation: my-value
+    asserts:
+      - notExists:
+          path: metadata.annotations
