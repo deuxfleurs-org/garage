@@ -1,6 +1,6 @@
 # garage
 
-![Version: 0.10.7](https://img.shields.io/badge/Version-0.10.7-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v2.6.0](https://img.shields.io/badge/AppVersion-v2.6.0-informational?style=flat-square)
+![Version: 0.10.8](https://img.shields.io/badge/Version-0.10.8-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v2.6.0](https://img.shields.io/badge/AppVersion-v2.6.0-informational?style=flat-square)
 
 S3-compatible object store for small self-hosted geo-distributed deployments
 
@@ -105,6 +105,7 @@ S3-compatible object store for small self-hosted geo-distributed deployments
 | service.admin.annotations | object | `{}` | Annotations to add to the admin API service |
 | service.admin.enabled | bool | `false` | Expose admin API internally as a Kubernetes service. NOTE: the admin API is excluded by default as it is not consistent across nodes |
 | service.annotations | object | `{}` | Annotations to add to the service |
+| service.headless.annotations | object | `{}` | Annotations to add to the headless service |
 | service.s3.api.port | int | `3900` |  |
 | service.s3.web.port | int | `3902` |  |
 | service.type | string | `"ClusterIP"` | You can rely on any service to expose your cluster - ClusterIP (+ Ingress) - NodePort (+ Ingress) - LoadBalancer |
