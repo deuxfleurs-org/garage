@@ -257,6 +257,18 @@ fn parse_credential(cred: &str) -> Result<(String, String), Error> {
 	))
 }
 
+/// Key id the request claims (headersigned or presigned), for logging.
+pub fn key_id_from_request(req: &Request<IncomingBody>) -> Option<String> {
+	let query = parse_query_map(req.uri()).ok()?;
+	if query.contains_key(&X_AMZ_ALGORITHM) {
+		let cred = query.get(&X_AMZ_CREDENTIAL)?;
+		return parse_credential(&cred.value).ok().map(|(key_id, _)| key_id);
+	}
+	Authorization::parse_header(req.headers())
+		.ok()
+		.map(|auth| auth.key_id)
+}
+
 fn split_signed_headers(authorization: &Authorization) -> Result<Vec<HeaderName>, Error> {
 	let mut signed_headers = authorization
 		.signed_headers

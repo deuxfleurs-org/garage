@@ -173,9 +173,7 @@ impl ApiHandler for K2VApiServer {
 	}
 
 	fn key_id_from_request(&self, req: &Request<IncomingBody>) -> Option<String> {
-		garage_api_common::signature::payload::Authorization::parse_header(req.headers())
-			.map(|auth| auth.key_id)
-			.ok()
+		garage_api_common::signature::payload::key_id_from_request(req)
 	}
 }
 
