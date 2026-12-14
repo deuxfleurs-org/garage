@@ -318,10 +318,10 @@ pub(crate) trait SendLoop: Sync + Crypto {
 
 							let len_wire = {
 								let mut noise = self.noise();
-								noise.write_message(&plain_buf[..5], &mut wire_buf[..])?
+								noise.write_message(&plain_buf[..5], &mut wire_buf[CHUNK_HEADER_LEN..])?
 							};
 
-							write_chunk(pin!(&mut write), &wire_buf[..len_wire]).await?;
+							write_chunk(pin!(&mut write), &mut wire_buf, len_wire).await?;
 						}
 						None => {
 							msg_recv = None;
@@ -348,14 +348,14 @@ pub(crate) trait SendLoop: Sync + Crypto {
 
 					let len_wire = {
 						let mut noise = self.noise();
-						let len = noise.write_message(&plain_buf[..len_plain], &mut wire_buf[..])?;
+						let len = noise.write_message(&plain_buf[..len_plain], &mut wire_buf[CHUNK_HEADER_LEN..])?;
 						if rekey {
 							noise.rekey_outgoing();
 						}
 						len
 					};
 
-					write_chunk(pin!(&mut write), &wire_buf[..len_wire]).await?;
+					write_chunk(pin!(&mut write), &mut wire_buf, len_wire).await?;
 				}
 			}
 		}
@@ -363,10 +363,10 @@ pub(crate) trait SendLoop: Sync + Crypto {
 		// Write Bye message to properly close connection
 		let len_wire = {
 			let mut noise = self.noise();
-			noise.write_message(&[FLAG_BYE], &mut wire_buf[..])?
+			noise.write_message(&[FLAG_BYE], &mut wire_buf[CHUNK_HEADER_LEN..])?
 		};
 
-		let _ = write_chunk(pin!(&mut write), &wire_buf[..len_wire]).await;
+		let _ = write_chunk(pin!(&mut write), &mut wire_buf, len_wire).await;
 
 		Ok(())
 	}

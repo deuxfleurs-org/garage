@@ -23,6 +23,9 @@ pub(crate) type ChunkBuffer = [u8; u16::MAX as usize];
 
 pub(crate) const MAX_CHUNK_LENGTH: ChunkLength = 0x8000;
 
+/// Size of the unencrypted chunk length prefix
+pub(crate) const CHUNK_HEADER_LEN: usize = size_of::<ChunkLength>();
+
 /// Sending this request/response stream isn't finished, more chunks to come
 pub(crate) const FLAG_HASMORE: u8 = 1 << 0;
 /// Rekey the corresponding stream cipher
@@ -52,12 +55,16 @@ pub(crate) async fn read_chunk<R: AsyncRead>(
 	Ok(chunk_len)
 }
 
-pub(crate) async fn write_chunk<W: AsyncWrite>(mut stream: Pin<&mut W>, buf: &[u8]) -> Result<()> {
-	assert!(buf.len() <= u16::MAX as usize);
-
-	let msg_len = u16::to_be_bytes(buf.len() as u16);
-	stream.write_all(&msg_len[..]).await?;
-	stream.write_all(buf).await?;
+pub(crate) async fn write_chunk<W: AsyncWrite>(
+	mut stream: Pin<&mut W>,
+	buf: &mut ChunkBuffer,
+	len: usize,
+) -> Result<()> {
+	assert!(len <= ChunkLength::MAX as usize);
+	// The length prefix is filled into `buf[..CHUNK_HEADER_LEN]` so that header
+	// and ciphertext go out in a single `write_all`: the socket is unbuffered
+	buf[..CHUNK_HEADER_LEN].copy_from_slice(&(len as ChunkLength).to_be_bytes());
+	stream.write_all(&buf[..CHUNK_HEADER_LEN + len]).await?;
 	stream.flush().await?;
 
 	Ok(())

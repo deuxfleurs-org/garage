@@ -94,8 +94,8 @@ impl ServerConn {
 			noise.read_message(&buf_enc[..len_enc], &mut buf_plain[..])?;
 
 			// Handshake step 2: server to client
-			let len_enc = noise.write_message(&[], &mut buf_enc[..])?;
-			write_chunk(pin!(&mut socket), &buf_enc[..len_enc]).await?;
+			let len_enc = noise.write_message(&[], &mut buf_enc[CHUNK_HEADER_LEN..])?;
+			write_chunk(pin!(&mut socket), &mut buf_enc, len_enc).await?;
 
 			// Handshake step 3: client to server
 			// During this step, the client attaches a version tag to the message
