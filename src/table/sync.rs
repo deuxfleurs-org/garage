@@ -8,7 +8,6 @@ use futures_util::stream::*;
 use opentelemetry::KeyValue;
 use rand::prelude::*;
 use serde::{Deserialize, Serialize};
-use serde_bytes::ByteBuf;
 use tokio::select;
 use tokio::sync::{mpsc, watch, Notify};
 
@@ -33,21 +32,22 @@ pub struct TableSyncer<F: TableSchema, R: TableReplication> {
 	merkle: Arc<MerkleUpdater<F, R>>,
 
 	add_full_sync_tx: ArcSwapOption<mpsc::UnboundedSender<()>>,
-	endpoint: Arc<Endpoint<SyncRpc, Self>>,
+	endpoint: Arc<Endpoint<SyncRpc<F>, Self>>,
 }
 
 #[derive(Serialize, Deserialize)]
-pub(crate) enum SyncRpc {
+#[serde(bound = "F: TableSchema")]
+pub(crate) enum SyncRpc<F: TableSchema> {
 	RootCkHash(Partition, Hash),
 	RootCkDifferent(bool),
 	GetNode(MerkleNodeKey),
 	Node(MerkleNodeKey, MerkleNode),
-	Items(Vec<Arc<ByteBuf>>),
+	Items(Vec<Arc<EntryBytes<F>>>),
 	Ok,
 }
 
-impl Rpc for SyncRpc {
-	type Response = Result<SyncRpc, Error>;
+impl<F: TableSchema> Rpc for SyncRpc<F> {
+	type Response = Result<SyncRpc<F>, Error>;
 }
 
 impl<F: TableSchema, R: TableReplication> TableSyncer<F, R> {
@@ -169,9 +169,13 @@ impl<F: TableSchema, R: TableReplication> TableSyncer<F, R> {
 		while !*must_exit.borrow() {
 			let mut items = Vec::new();
 
-			for item in self.data.store.range(begin.to_vec()..end.to_vec())? {
+			for item in self
+				.data
+				.store
+				.range(TreeKey::new_partition(*begin)..TreeKey::new_partition(*end))?
+			{
 				let (key, value) = item?;
-				items.push((key.to_vec(), Arc::new(ByteBuf::from(value))));
+				items.push((key, Arc::new(value)));
 
 				if items.len() >= 1024 {
 					break;
@@ -214,7 +218,7 @@ impl<F: TableSchema, R: TableReplication> TableSyncer<F, R> {
 
 	async fn offload_items(
 		self: &Arc<Self>,
-		items: &[(Vec<u8>, Arc<ByteBuf>)],
+		items: &[(TreeKey, Arc<EntryBytes<F>>)],
 		nodes: &[Uuid],
 	) -> Result<(), Error> {
 		let values = items.iter().map(|(_k, v)| v.clone()).collect::<Vec<_>>();
@@ -242,7 +246,7 @@ impl<F: TableSchema, R: TableReplication> TableSyncer<F, R> {
 		// All remote nodes have written those items, now we can delete them locally
 		let mut not_removed = 0;
 		for (k, v) in items.iter() {
-			if !self.data.delete_if_equal(&k[..], &v[..])? {
+			if !self.data.delete_if_equal(k, v)? {
 				not_removed += 1;
 			}
 		}
@@ -319,7 +323,7 @@ impl<F: TableSchema, R: TableReplication> TableSyncer<F, R> {
 			}
 		};
 
-		let mut todo_items = vec![];
+		let mut todo_items: Vec<EntryBytes<F>> = vec![];
 
 		while !todo.is_empty() && !*must_exit.borrow() {
 			let key = todo.pop_front().unwrap();
@@ -333,13 +337,13 @@ impl<F: TableSchema, R: TableReplication> TableSyncer<F, R> {
 				}
 				MerkleNode::Leaf(ik, ivhash) => {
 					// Just send that item directly
-					if let Some(val) = self.data.store.get(&ik[..])? {
-						if blake2sum(&val[..]) != ivhash {
-							debug!("({}) Hashes differ between stored value and Merkle tree, key: {} (if your server is very busy, don't worry, this happens when the Merkle tree can't be updated fast enough)", F::TABLE_NAME, hex::encode(ik));
+					if let Some(val) = self.data.store.get(&ik)? {
+						if blake2sum(val.as_bytes()) != ivhash {
+							debug!("({}) Hashes differ between stored value and Merkle tree, key: {} (if your server is very busy, don't worry, this happens when the Merkle tree can't be updated fast enough)", F::TABLE_NAME, hex::encode(ik.as_bytes()));
 						}
-						todo_items.push(val.to_vec());
+						todo_items.push(val);
 					} else {
-						debug!("({}) Item from Merkle tree not found in store: {} (if your server is very busy, don't worry, this happens when the Merkle tree can't be updated fast enough)", F::TABLE_NAME, hex::encode(ik));
+						debug!("({}) Item from Merkle tree not found in store: {} (if your server is very busy, don't worry, this happens when the Merkle tree can't be updated fast enough)", F::TABLE_NAME, hex::encode(ik.as_bytes()));
 					}
 				}
 				MerkleNode::Intermediate(l) => {
@@ -400,7 +404,11 @@ impl<F: TableSchema, R: TableReplication> TableSyncer<F, R> {
 		Ok(())
 	}
 
-	async fn send_items(&self, who: Uuid, item_value_list: Vec<Vec<u8>>) -> Result<(), Error> {
+	async fn send_items(
+		&self,
+		who: Uuid,
+		item_value_list: Vec<EntryBytes<F>>,
+	) -> Result<(), Error> {
 		info!(
 			"({}) Sending {} items to {:?}",
 			F::TABLE_NAME,
@@ -410,7 +418,7 @@ impl<F: TableSchema, R: TableReplication> TableSyncer<F, R> {
 
 		let values = item_value_list
 			.into_iter()
-			.map(|x| Arc::new(ByteBuf::from(x)))
+			.map(Arc::new)
 			.collect::<Vec<_>>();
 
 		self.data.metrics.sync_items_sent.add(
@@ -441,8 +449,12 @@ impl<F: TableSchema, R: TableReplication> TableSyncer<F, R> {
 
 // ======= SYNCHRONIZATION PROCEDURE -- RECEIVER SIDE ======
 
-impl<F: TableSchema, R: TableReplication> EndpointHandler<SyncRpc> for TableSyncer<F, R> {
-	async fn handle(self: &Arc<Self>, message: &SyncRpc, from: NodeID) -> Result<SyncRpc, Error> {
+impl<F: TableSchema, R: TableReplication> EndpointHandler<SyncRpc<F>> for TableSyncer<F, R> {
+	async fn handle(
+		self: &Arc<Self>,
+		message: &SyncRpc<F>,
+		from: NodeID,
+	) -> Result<SyncRpc<F>, Error> {
 		match message {
 			SyncRpc::RootCkHash(range, h) => {
 				let (_root_ck_key, root_ck) = self.get_root_ck(*range)?;

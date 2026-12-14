@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::TryInto;
 use std::sync::Arc;
@@ -41,13 +42,13 @@ impl ResyncEntry {
 }
 
 impl db::DbBytes for ResyncEntry {
-	fn encode(&self) -> Vec<u8> {
+	fn encode(&self) -> Cow<'_, [u8]> {
 		let res = [u64::to_be_bytes(self.when), u64::to_be_bytes(self.errors)].concat();
 		assert_eq!(res.len(), Self::ENCODE_LEN);
-		res
+		res.into()
 	}
 
-	fn decode(bytes: &[u8]) -> std::result::Result<Self, db::DecodeError> {
+	fn decode(bytes: Vec<u8>) -> std::result::Result<Self, db::DecodeError> {
 		if bytes.len() != Self::ENCODE_LEN {
 			return Err(db::DecodeError(
 				format!(
@@ -426,6 +427,7 @@ impl Worker for DeferredWorker {
 // -----------
 
 pub(crate) mod v1 {
+	use std::borrow::Cow;
 	use std::convert::TryInto as _;
 
 	use garage_db::{self as db, Error};
@@ -449,14 +451,14 @@ pub(crate) mod v1 {
 	}
 
 	impl db::DbBytes for ResyncQueueKey {
-		fn encode(&self) -> Vec<u8> {
+		fn encode(&self) -> Cow<'_, [u8]> {
 			let mut v = Vec::with_capacity(40);
 			v.extend_from_slice(&u64::to_be_bytes(self.when));
 			v.extend_from_slice(self.hash.as_slice());
-			v
+			v.into()
 		}
 
-		fn decode(bytes: &[u8]) -> std::result::Result<Self, db::DecodeError> {
+		fn decode(bytes: Vec<u8>) -> std::result::Result<Self, db::DecodeError> {
 			if bytes.len() != 40 {
 				return Err(db::DecodeError(
 					format!(
@@ -487,14 +489,14 @@ pub(crate) mod v1 {
 	}
 
 	impl db::DbBytes for ErrorCounter {
-		fn encode(&self) -> Vec<u8> {
+		fn encode(&self) -> Cow<'_, [u8]> {
 			let mut v = Vec::with_capacity(16);
 			v.extend_from_slice(&u64::to_be_bytes(self.errors));
 			v.extend_from_slice(&u64::to_be_bytes(self.last_try));
-			v
+			v.into()
 		}
 
-		fn decode(bytes: &[u8]) -> std::result::Result<Self, db::DecodeError> {
+		fn decode(bytes: Vec<u8>) -> std::result::Result<Self, db::DecodeError> {
 			if bytes.len() != 16 {
 				return Err(db::DecodeError(
 					format!(

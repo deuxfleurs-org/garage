@@ -16,6 +16,7 @@ use garage_util::migrate::Migrate;
 use garage_util::time::*;
 
 use garage_table::crdt::*;
+use garage_table::data::{EntryBytes, TreeKey};
 use garage_table::replication::*;
 use garage_table::*;
 
@@ -219,7 +220,7 @@ impl<T: CountedItem> IndexCounter<T> {
 		// update local counter table
 		let tree_key = self.table.data.tree_key(pk, sk);
 
-		let mut entry = match tx.get(&self.local_counter, &tree_key[..])? {
+		let mut entry = match tx.get(&self.local_counter, tree_key.as_bytes())? {
 			Some(old_bytes) => LocalCounterEntry::<T>::decode(&old_bytes)
 				.ok_or_message("Cannot decode local counter entry")
 				.map_err(db::TxError::Abort)?,
@@ -241,7 +242,7 @@ impl<T: CountedItem> IndexCounter<T> {
 			.encode()
 			.map_err(Error::RmpEncode)
 			.map_err(db::TxError::Abort)?;
-		tx.insert(&self.local_counter, &tree_key[..], new_entry_bytes)?;
+		tx.insert(&self.local_counter, tree_key.as_bytes(), new_entry_bytes)?;
 
 		let dist_entry = entry.into_counter_entry(self.this_node);
 		self.table.queue_insert(tx, &dist_entry)?;
@@ -302,13 +303,13 @@ impl<T: CountedItem> IndexCounter<T> {
 
 		// 2. Recount all table entries
 		let now = now_msec();
-		let mut next_start: Option<Vec<u8>> = None;
+		let mut next_start: Option<TreeKey> = None;
 		loop {
 			let low_bound = match next_start.take() {
 				Some(v) => Bound::Excluded(v),
 				None => Bound::Unbounded,
 			};
-			let mut batch = vec![];
+			let mut batch: Vec<(TreeKey, EntryBytes<TS>)> = vec![];
 			for item in counted_table
 				.data
 				.store
@@ -324,29 +325,33 @@ impl<T: CountedItem> IndexCounter<T> {
 				break;
 			}
 
-			info!("counting entries... ({})", hex::encode(&batch[0].0));
+			info!(
+				"counting entries... ({})",
+				hex::encode(batch[0].0.as_bytes())
+			);
 			for (counted_entry_k, counted_entry) in batch {
-				let counted_entry = counted_table.data.decode_entry(&counted_entry)?;
+				let counted_entry = counted_entry.decode_entry()?;
 
 				let pk = counted_entry.counter_partition_key();
 				let sk = counted_entry.counter_sort_key();
 				let counts = counted_entry.counts();
 
 				let local_counter_key = self.table.data.tree_key(pk, sk);
-				let mut local_counter = match self.local_counter.get(&local_counter_key)? {
-					Some(old_bytes) => {
-						let ent = LocalCounterEntry::<T>::decode(&old_bytes)
-							.ok_or_message("Cannot decode local counter entry")?;
-						assert!(ent.pk == *pk);
-						assert!(ent.sk == *sk);
-						ent
-					}
-					None => LocalCounterEntry {
-						pk: pk.clone(),
-						sk: sk.clone(),
-						values: BTreeMap::new(),
-					},
-				};
+				let mut local_counter =
+					match self.local_counter.get(local_counter_key.as_bytes())? {
+						Some(old_bytes) => {
+							let ent = LocalCounterEntry::<T>::decode(&old_bytes)
+								.ok_or_message("Cannot decode local counter entry")?;
+							assert!(ent.pk == *pk);
+							assert!(ent.sk == *sk);
+							ent
+						}
+						None => LocalCounterEntry {
+							pk: pk.clone(),
+							sk: sk.clone(),
+							values: BTreeMap::new(),
+						},
+					};
 				for (s, v) in counts.iter() {
 					let tv = local_counter.values.entry(s.to_string()).or_insert((0, 0));
 					tv.0 = std::cmp::max(tv.0 + 1, now);
@@ -355,7 +360,7 @@ impl<T: CountedItem> IndexCounter<T> {
 
 				let local_counter_bytes = local_counter.encode()?;
 				self.local_counter
-					.insert(&local_counter_key, local_counter_bytes)?;
+					.insert(local_counter_key.as_bytes(), local_counter_bytes)?;
 
 				let counter_entry = local_counter.into_counter_entry(self.this_node);
 				self.local_counter
