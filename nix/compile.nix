@@ -49,6 +49,7 @@ let
 
   inherit (pkgs) lib stdenv;
 
+  # Update rust-toolchain.toml when the compiler version is changed here
   toolchainFn = (p: p.rust-bin.stable."1.95.0".default.override {
     targets = lib.optionals (target != null) [ rustTarget ];
     extensions = [
