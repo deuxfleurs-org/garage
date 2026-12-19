@@ -590,13 +590,25 @@ impl<F: TableSchema, R: TableReplication> Worker for SyncWorker<F, R> {
 	}
 
 	async fn wait_for_work(&mut self) -> WorkerState {
+		// Register for notify_waiters() before re-checking the layout, so a
+		// layout change that happens between work() returning Idle and this
+		// point is not lost (see #1672).
+		let layout_notify = self.layout_notify.clone();
+		let notified = layout_notify.notified();
+		tokio::pin!(notified);
+		notified.as_mut().enable();
+		self.check_add_full_sync();
+		if self.todo.is_some() {
+			return WorkerState::Busy;
+		}
+
 		select! {
 			s = self.add_full_sync_rx.recv() => {
 				if let Some(()) = s {
 					self.add_full_sync();
 				}
 			},
-			_ = self.layout_notify.notified() => {
+			_ = &mut notified => {
 				self.check_add_full_sync();
 			},
 			_ = tokio::time::sleep_until(self.next_full_sync.into()) => {
