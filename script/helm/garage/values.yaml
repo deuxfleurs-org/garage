@@ -264,7 +264,7 @@ topologySpreadConstraints: []
 priorityClassName: ""
 
 # -- Optional dnsConfig to configure pod DNS parameters (e.g. ndots)
-# See https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-dns-config
+# See [the pod DNS config in the official doc](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-dns-config)
 dnsConfig: {}
 
 # -- Extra container env vars, as a list of {name, value} objects (same shape
